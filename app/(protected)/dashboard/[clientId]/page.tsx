@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { createServerComponentClient } from '@/lib/supabase-server'
 import ClientTabs from './ClientTabs'
+import RegenerateButton from './RegenerateButton'
 
 interface Props {
   params: Promise<{ clientId: string }>
@@ -49,18 +50,37 @@ export default async function ClientPage({ params, searchParams }: Props) {
             {String(config.seniority ?? '').replace(/_/g, ' ')}
           </p>
         </div>
-        <span
-          className={`px-3 py-1 rounded-full text-xs font-medium capitalize ${
-            client.status === 'onboarding'
-              ? 'bg-yellow-100 text-yellow-800'
-              : client.status === 'active'
-              ? 'bg-green-100 text-green-800'
-              : 'bg-gray-100 text-gray-700'
-          }`}
-        >
-          {client.status}
-        </span>
+        <div className="flex items-center gap-3">
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-medium capitalize ${
+              client.status === 'onboarding'
+                ? 'bg-yellow-100 text-yellow-800'
+                : client.status === 'active'
+                ? 'bg-green-100 text-green-800'
+                : 'bg-gray-100 text-gray-700'
+            }`}
+          >
+            {client.status}
+          </span>
+          <RegenerateButton clientId={clientId} />
+        </div>
       </div>
+
+      {/* Banner when generation failed and no outputs exist */}
+      {!email && !questionnaire && !roadmap && !schedule && (
+        <div className="mb-6 rounded-xl bg-amber-50 border border-amber-200 p-4 flex items-start gap-3">
+          <span className="text-amber-500 mt-0.5">⚠</span>
+          <div>
+            <p className="text-sm font-medium text-amber-800">
+              Onboarding package not generated yet
+            </p>
+            <p className="text-sm text-amber-700 mt-0.5">
+              The client was saved but generation failed or did not complete. Click{' '}
+              <strong>Regenerate all</strong> to generate the onboarding package now.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Tabs */}
       <ClientTabs activeTab={tab} clientId={clientId} />

@@ -143,10 +143,9 @@ export async function POST(request: NextRequest) {
     try {
       parsed = parseClaudeJson(rawResponse)
     } catch {
-      // Roll back client insert if we can't parse the AI response
-      await supabase.from('clients').delete().eq('id', client.id)
+      // Keep the client — user can retry generation from the client view
       return NextResponse.json(
-        { data: null, error: 'AI response could not be parsed. Please try again.' },
+        { data: { clientId: client.id }, error: 'AI response could not be parsed. Your client was saved — use the Regenerate button to try again.' },
         { status: 500 }
       )
     }
