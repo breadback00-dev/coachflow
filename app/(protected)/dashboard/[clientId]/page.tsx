@@ -3,10 +3,34 @@ import Link from 'next/link'
 import { createServerComponentClient } from '@/lib/supabase-server'
 import ClientTabs from './ClientTabs'
 import RegenerateButton from './RegenerateButton'
+import RegenerateOutputButton from './RegenerateOutputButton'
+import StatusManager from './StatusManager'
+import DeleteClientButton from './DeleteClientButton'
+import CopyButton from './CopyButton'
+import EmailEditor from './EmailEditor'
+import SendEmailButton from './SendEmailButton'
+import ReAnalyseButton from './ReAnalyseButton'
 
 interface Props {
   params: Promise<{ clientId: string }>
   searchParams: Promise<{ tab?: string }>
+}
+
+// Severity badge styling
+const SEVERITY: Record<string, string> = {
+  high: 'bg-red-50 border-red-200 text-red-800',
+  medium: 'bg-amber-50 border-amber-200 text-amber-800',
+  low: 'bg-green-50 border-green-200 text-green-800',
+}
+
+function SeverityBadge({ severity }: { severity: string }) {
+  return (
+    <span
+      className={`text-xs font-medium px-2 py-0.5 rounded-full border capitalize ${SEVERITY[severity] ?? SEVERITY.low}`}
+    >
+      {severity}
+    </span>
+  )
 }
 
 export default async function ClientPage({ params, searchParams }: Props) {
@@ -33,6 +57,24 @@ export default async function ClientPage({ params, searchParams }: Props) {
   const config = client.programme_config as Record<string, unknown>
   const hasOutputs = !!(email || questionnaire || roadmap || schedule)
 
+  type Insights = {
+    primary_goals?: Array<{ goal: string; evidence: string }>
+    hidden_motivations?: Array<{ motivation: string; signal: string }>
+    core_obstacles?: Array<{ obstacle: string; severity: string }>
+    risk_factors?: Array<{ risk: string; severity: string; mitigation: string }>
+    communication_style?: { preferences: string; approach_notes: string }
+    recommended_approach?: { techniques: string[]; focus_sequence: string[]; rationale: string }
+    first_session_questions?: string[]
+    summary?: string
+  }
+
+  const insights = questionnaire?.ai_insights as Insights | null
+  const hasResponses = questionnaire?.completed === true
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
+  const questionnaireUrl = questionnaire?.share_link
+    ? `${appUrl}/q/${questionnaire.share_link}`
+    : null
+
   return (
     <div className="max-w-5xl mx-auto px-6 py-10">
       {/* Header */}
@@ -50,32 +92,31 @@ export default async function ClientPage({ params, searchParams }: Props) {
             {String(config.seniority ?? '').replace(/_/g, ' ')}
           </p>
         </div>
-        <span
-          className={`px-3 py-1 rounded-full text-xs font-medium capitalize ${
-            client.status === 'onboarding'
-              ? 'bg-yellow-100 text-yellow-800'
-              : client.status === 'active'
-              ? 'bg-green-100 text-green-800'
-              : 'bg-gray-100 text-gray-700'
-          }`}
-        >
-          {client.status}
-        </span>
+        <div className="flex flex-col items-end gap-3">
+          <StatusManager clientId={clientId} currentStatus={client.status} />
+          <DeleteClientButton clientId={clientId} clientName={client.name} />
+        </div>
       </div>
+
+      {/* Intelligence summary banner — shown on all tabs when available */}
+      {insights?.summary && (
+        <div className="mb-6 rounded-xl bg-indigo-50 border border-indigo-200 p-4">
+          <p className="text-xs font-semibold text-indigo-500 uppercase tracking-wide mb-1">
+            Intelligence summary
+          </p>
+          <p className="text-sm text-indigo-900">{insights.summary}</p>
+        </div>
+      )}
 
       {/* Banner: generation failed or not yet run */}
       {!hasOutputs && (
-        <div className="mb-6 rounded-xl bg-amber-50 border border-amber-200 p-4 flex items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <span className="text-amber-500 mt-0.5">⚠</span>
-            <div>
-              <p className="text-sm font-medium text-amber-800">
-                Onboarding package not generated
-              </p>
-              <p className="text-sm text-amber-700 mt-0.5">
-                Client details saved. Go to the Onboarding tab to generate the package.
-              </p>
-            </div>
+        <div className="mb-6 rounded-xl bg-amber-50 border border-amber-200 p-4 flex items-start gap-3">
+          <span className="text-amber-500 mt-0.5">⚠</span>
+          <div>
+            <p className="text-sm font-medium text-amber-800">Onboarding package not generated</p>
+            <p className="text-sm text-amber-700 mt-0.5">
+              Go to the Onboarding tab to generate the package.
+            </p>
           </div>
         </div>
       )}
@@ -85,6 +126,7 @@ export default async function ClientPage({ params, searchParams }: Props) {
 
       {/* Tab content */}
       <div className="mt-6">
+        {/* ── Overview ── */}
         {tab === 'overview' && (
           <div className="space-y-4">
             <div className="bg-white rounded-xl border border-gray-200 p-6">
@@ -135,18 +177,19 @@ export default async function ClientPage({ params, searchParams }: Props) {
           </div>
         )}
 
+        {/* ── Onboarding ── */}
         {tab === 'onboarding' && (
           <div className="space-y-6">
-            {/* Onboarding tab header with contextual action */}
+            {/* Tab header */}
             <div className="flex items-center justify-between">
               <p className="text-sm text-gray-500">
                 {hasOutputs
-                  ? 'AI-generated onboarding package. Regenerate any output if needed.'
+                  ? 'AI-generated onboarding package.'
                   : 'No onboarding package generated yet.'}
               </p>
               <RegenerateButton
                 clientId={clientId}
-                label={hasOutputs ? 'Regenerate onboarding package' : 'Generate onboarding package'}
+                label={hasOutputs ? 'Regenerate all' : 'Generate onboarding package'}
               />
             </div>
 
@@ -154,21 +197,32 @@ export default async function ClientPage({ params, searchParams }: Props) {
             <div className="bg-white rounded-xl border border-gray-200 p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-semibold">Welcome email</h2>
-                {email && (
-                  <span className="text-xs text-gray-400">
-                    {email.generation_version}
-                  </span>
-                )}
+                <div className="flex items-center gap-3">
+                  {email && (
+                    <>
+                      <CopyButton
+                        text={`Subject: ${email.subject}\n\n${email.body}`}
+                        label="Copy"
+                      />
+                      <RegenerateOutputButton clientId={clientId} output="welcome_email" />
+                      <SendEmailButton
+                        emailId={email.id}
+                        clientName={client.name}
+                        clientEmail={client.email}
+                        alreadySent={email.sent}
+                      />
+                      <span className="text-xs text-gray-400">{email.generation_version}</span>
+                    </>
+                  )}
+                </div>
               </div>
               {email ? (
-                <div>
-                  <p className="text-xs text-gray-500 mb-1">Subject</p>
-                  <p className="text-sm font-medium mb-4">{email.subject}</p>
-                  <p className="text-xs text-gray-500 mb-1">Body</p>
-                  <div className="text-sm text-gray-700 whitespace-pre-wrap bg-gray-50 rounded-lg p-4">
-                    {email.body}
-                  </div>
-                </div>
+                <EmailEditor
+                  emailId={email.id}
+                  initialSubject={email.subject}
+                  initialBody={email.body}
+                  edited={email.edited}
+                />
               ) : (
                 <p className="text-sm text-gray-400">Not generated yet.</p>
               )}
@@ -178,35 +232,65 @@ export default async function ClientPage({ params, searchParams }: Props) {
             <div className="bg-white rounded-xl border border-gray-200 p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-semibold">Intake questionnaire</h2>
-                {questionnaire && (
-                  <span className="text-xs text-gray-400">
-                    {(questionnaire.questions as unknown[])?.length ?? 0} questions
-                  </span>
-                )}
+                <div className="flex items-center gap-3">
+                  {questionnaire && (
+                    <>
+                      <CopyButton
+                        text={(questionnaire.questions as Array<{ question: string }>)
+                          ?.map((q, i) => `${i + 1}. ${q.question}`)
+                          .join('\n')}
+                        label="Copy questions"
+                      />
+                      <RegenerateOutputButton clientId={clientId} output="questionnaire" />
+                      <span className="text-xs text-gray-400">
+                        {(questionnaire.questions as unknown[])?.length ?? 0} questions
+                      </span>
+                    </>
+                  )}
+                </div>
               </div>
+
+              {/* Share link */}
+              {questionnaireUrl && (
+                <div className="mb-4 flex items-center gap-2 bg-gray-50 rounded-lg px-4 py-2.5">
+                  <p className="text-xs text-gray-500 flex-1 truncate">{questionnaireUrl}</p>
+                  <CopyButton text={questionnaireUrl} label="Copy link" />
+                  {questionnaire?.completed && (
+                    <span className="text-xs font-medium text-green-700 bg-green-50 border border-green-200 px-2 py-0.5 rounded-full">
+                      Completed
+                    </span>
+                  )}
+                </div>
+              )}
+
               {questionnaire?.questions ? (
                 <ol className="space-y-4">
-                  {(questionnaire.questions as Array<{ question: string; type: string; category: string; options?: string[] }>).map(
-                    (q, i) => (
-                      <li key={i} className="flex gap-3">
-                        <span className="flex-shrink-0 w-6 h-6 bg-indigo-100 text-indigo-700 rounded-full text-xs flex items-center justify-center font-medium">
-                          {i + 1}
-                        </span>
-                        <div>
-                          <p className="text-sm">{q.question}</p>
-                          <p className="text-xs text-gray-400 mt-0.5">
-                            {q.type}
-                            {q.category ? ` · ${q.category}` : ''}
+                  {(
+                    questionnaire.questions as Array<{
+                      question: string
+                      type: string
+                      category: string
+                      options?: string[]
+                    }>
+                  ).map((q, i) => (
+                    <li key={i} className="flex gap-3">
+                      <span className="flex-shrink-0 w-6 h-6 bg-indigo-100 text-indigo-700 rounded-full text-xs flex items-center justify-center font-medium">
+                        {i + 1}
+                      </span>
+                      <div>
+                        <p className="text-sm">{q.question}</p>
+                        <p className="text-xs text-gray-400 mt-0.5">
+                          {q.type}
+                          {q.category ? ` · ${q.category}` : ''}
+                        </p>
+                        {q.options && q.options.length > 0 && (
+                          <p className="text-xs text-gray-500 mt-1">
+                            Options: {q.options.join(', ')}
                           </p>
-                          {q.options && q.options.length > 0 && (
-                            <p className="text-xs text-gray-500 mt-1">
-                              Options: {q.options.join(', ')}
-                            </p>
-                          )}
-                        </div>
-                      </li>
-                    )
-                  )}
+                        )}
+                      </div>
+                    </li>
+                  ))}
                 </ol>
               ) : (
                 <p className="text-sm text-gray-400">Not generated yet.</p>
@@ -215,25 +299,31 @@ export default async function ClientPage({ params, searchParams }: Props) {
 
             {/* Roadmap */}
             <div className="bg-white rounded-xl border border-gray-200 p-6">
-              <h2 className="font-semibold mb-4">Coaching roadmap</h2>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="font-semibold">Coaching roadmap</h2>
+                {roadmap && <RegenerateOutputButton clientId={clientId} output="roadmap" />}
+              </div>
               {roadmap?.milestones ? (
                 <div className="space-y-3">
-                  {(roadmap.milestones as Array<{ week: number; phase: string; focus: string; milestone: string }>).map(
-                    (m, i) => (
-                      <div key={i} className="flex gap-4 items-start">
-                        <div className="flex-shrink-0 w-16 text-xs text-gray-400 pt-0.5">
-                          Wk {m.week}
-                        </div>
-                        <div className="flex-1 border-l-2 border-indigo-200 pl-4">
-                          <p className="text-sm font-medium text-indigo-700">{m.phase}</p>
-                          <p className="text-sm text-gray-700">{m.focus}</p>
-                          <p className="text-xs text-gray-500 mt-0.5">
-                            Milestone: {m.milestone}
-                          </p>
-                        </div>
+                  {(
+                    roadmap.milestones as Array<{
+                      week: number
+                      phase: string
+                      focus: string
+                      milestone: string
+                    }>
+                  ).map((m, i) => (
+                    <div key={i} className="flex gap-4 items-start">
+                      <div className="flex-shrink-0 w-16 text-xs text-gray-400 pt-0.5">
+                        Wk {m.week}
                       </div>
-                    )
-                  )}
+                      <div className="flex-1 border-l-2 border-indigo-200 pl-4">
+                        <p className="text-sm font-medium text-indigo-700">{m.phase}</p>
+                        <p className="text-sm text-gray-700">{m.focus}</p>
+                        <p className="text-xs text-gray-500 mt-0.5">Milestone: {m.milestone}</p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <p className="text-sm text-gray-400">Not generated yet.</p>
@@ -242,7 +332,10 @@ export default async function ClientPage({ params, searchParams }: Props) {
 
             {/* Schedule */}
             <div className="bg-white rounded-xl border border-gray-200 p-6">
-              <h2 className="font-semibold mb-4">Session schedule</h2>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="font-semibold">Session schedule</h2>
+                {schedule && <RegenerateOutputButton clientId={clientId} output="schedule" />}
+              </div>
               {schedule?.sessions ? (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
@@ -257,22 +350,29 @@ export default async function ClientPage({ params, searchParams }: Props) {
                       </tr>
                     </thead>
                     <tbody>
-                      {(schedule.sessions as Array<{ number: number; date: string; time: string; type: string; focus: string; duration_minutes: number }>).map(
-                        (s, i) => (
-                          <tr key={i} className="border-b border-gray-50 hover:bg-gray-50">
-                            <td className="py-2 text-gray-400">{s.number}</td>
-                            <td className="py-2 font-medium">{s.date}</td>
-                            <td className="py-2">{s.time}</td>
-                            <td className="py-2">
-                              <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded text-xs">
-                                {s.type}
-                              </span>
-                            </td>
-                            <td className="py-2 text-gray-700">{s.focus}</td>
-                            <td className="py-2 text-gray-500">{s.duration_minutes}m</td>
-                          </tr>
-                        )
-                      )}
+                      {(
+                        schedule.sessions as Array<{
+                          number: number
+                          date: string
+                          time: string
+                          type: string
+                          focus: string
+                          duration_minutes: number
+                        }>
+                      ).map((s, i) => (
+                        <tr key={i} className="border-b border-gray-50 hover:bg-gray-50">
+                          <td className="py-2 text-gray-400">{s.number}</td>
+                          <td className="py-2 font-medium">{s.date}</td>
+                          <td className="py-2">{s.time}</td>
+                          <td className="py-2">
+                            <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded text-xs">
+                              {s.type}
+                            </span>
+                          </td>
+                          <td className="py-2 text-gray-700">{s.focus}</td>
+                          <td className="py-2 text-gray-500">{s.duration_minutes}m</td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -283,12 +383,212 @@ export default async function ClientPage({ params, searchParams }: Props) {
           </div>
         )}
 
-        {(tab === 'intelligence' || tab === 'sessions') && (
+        {/* ── Intelligence ── */}
+        {tab === 'intelligence' && (
+          <div className="space-y-6">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-gray-500">
+                {!hasResponses
+                  ? 'Waiting for questionnaire responses before analysis can run.'
+                  : insights
+                  ? 'AI analysis of intake questionnaire responses.'
+                  : 'Questionnaire completed — generate the intelligence report below.'}
+              </p>
+              {hasResponses && (
+                <ReAnalyseButton clientId={clientId} hasInsights={!!insights} />
+              )}
+            </div>
+
+            {!hasResponses && (
+              <div className="bg-white rounded-xl border border-dashed border-gray-300 p-12 text-center">
+                <p className="text-gray-400 text-sm">
+                  Intelligence report will be generated automatically when {client.name} completes
+                  their intake questionnaire.
+                </p>
+                {questionnaireUrl && (
+                  <div className="mt-4 flex items-center justify-center gap-2">
+                    <span className="text-xs text-gray-400 font-mono">{questionnaireUrl}</span>
+                    <CopyButton text={questionnaireUrl} label="Copy link" />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {hasResponses && !insights && (
+              <div className="bg-white rounded-xl border border-dashed border-gray-300 p-12 text-center">
+                <p className="text-gray-500 text-sm font-medium mb-1">Responses received</p>
+                <p className="text-gray-400 text-sm">
+                  Click &ldquo;Generate intelligence report&rdquo; to analyse the responses.
+                </p>
+              </div>
+            )}
+
+            {insights && (
+              <>
+                {/* Summary */}
+                {insights.summary && (
+                  <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-5">
+                    <p className="text-xs font-semibold text-indigo-500 uppercase tracking-wide mb-1">
+                      Summary
+                    </p>
+                    <p className="text-sm text-indigo-900">{insights.summary}</p>
+                  </div>
+                )}
+
+                {/* Primary Goals */}
+                {insights.primary_goals && insights.primary_goals.length > 0 && (
+                  <div className="bg-white rounded-xl border border-gray-200 p-6">
+                    <h3 className="font-semibold mb-4">Primary goals</h3>
+                    <div className="space-y-3">
+                      {insights.primary_goals.map((g, i) => (
+                        <div key={i} className="border-l-2 border-indigo-200 pl-4">
+                          <p className="text-sm font-medium">{g.goal}</p>
+                          <p className="text-xs text-gray-500 mt-0.5">{g.evidence}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Hidden Motivations */}
+                {insights.hidden_motivations && insights.hidden_motivations.length > 0 && (
+                  <div className="bg-white rounded-xl border border-gray-200 p-6">
+                    <h3 className="font-semibold mb-4">Hidden motivations</h3>
+                    <div className="space-y-3">
+                      {insights.hidden_motivations.map((m, i) => (
+                        <div key={i} className="border-l-2 border-purple-200 pl-4">
+                          <p className="text-sm font-medium">{m.motivation}</p>
+                          <p className="text-xs text-gray-500 mt-0.5">Signal: {m.signal}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Core Obstacles + Risk Factors side by side */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {insights.core_obstacles && insights.core_obstacles.length > 0 && (
+                    <div className="bg-white rounded-xl border border-gray-200 p-6">
+                      <h3 className="font-semibold mb-4">Core obstacles</h3>
+                      <div className="space-y-3">
+                        {insights.core_obstacles.map((o, i) => (
+                          <div
+                            key={i}
+                            className={`rounded-lg border p-3 ${SEVERITY[o.severity] ?? SEVERITY.low}`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="text-sm">{o.obstacle}</p>
+                              <SeverityBadge severity={o.severity} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {insights.risk_factors && insights.risk_factors.length > 0 && (
+                    <div className="bg-white rounded-xl border border-gray-200 p-6">
+                      <h3 className="font-semibold mb-4">Risk factors</h3>
+                      <div className="space-y-3">
+                        {insights.risk_factors.map((r, i) => (
+                          <div
+                            key={i}
+                            className={`rounded-lg border p-3 ${SEVERITY[r.severity] ?? SEVERITY.low}`}
+                          >
+                            <div className="flex items-start justify-between gap-2 mb-1">
+                              <p className="text-sm font-medium">{r.risk}</p>
+                              <SeverityBadge severity={r.severity} />
+                            </div>
+                            <p className="text-xs opacity-80">Mitigation: {r.mitigation}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Communication Style */}
+                {insights.communication_style && (
+                  <div className="bg-white rounded-xl border border-gray-200 p-6">
+                    <h3 className="font-semibold mb-4">Communication & working style</h3>
+                    <div className="space-y-3 text-sm">
+                      <div>
+                        <p className="text-xs text-gray-500 mb-1">Preferences</p>
+                        <p className="text-gray-700">{insights.communication_style.preferences}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-gray-500 mb-1">Approach notes</p>
+                        <p className="text-gray-700">
+                          {insights.communication_style.approach_notes}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Recommended Approach */}
+                {insights.recommended_approach && (
+                  <div className="bg-white rounded-xl border border-gray-200 p-6">
+                    <h3 className="font-semibold mb-4">Recommended coaching approach</h3>
+                    <p className="text-sm text-gray-700 mb-4">
+                      {insights.recommended_approach.rationale}
+                    </p>
+                    {insights.recommended_approach.techniques.length > 0 && (
+                      <div className="mb-4">
+                        <p className="text-xs text-gray-500 mb-2">Techniques</p>
+                        <div className="flex flex-wrap gap-2">
+                          {insights.recommended_approach.techniques.map((t, i) => (
+                            <span
+                              key={i}
+                              className="px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-full text-xs"
+                            >
+                              {t}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {insights.recommended_approach.focus_sequence.length > 0 && (
+                      <div>
+                        <p className="text-xs text-gray-500 mb-2">Suggested sequence</p>
+                        <ol className="space-y-1">
+                          {insights.recommended_approach.focus_sequence.map((f, i) => (
+                            <li key={i} className="flex gap-2 text-sm text-gray-700">
+                              <span className="text-gray-400 w-4 flex-shrink-0">{i + 1}.</span>
+                              {f}
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* First Session Questions */}
+                {insights.first_session_questions && insights.first_session_questions.length > 0 && (
+                  <div className="bg-white rounded-xl border border-gray-200 p-6">
+                    <h3 className="font-semibold mb-4">Questions for the first session</h3>
+                    <ol className="space-y-3">
+                      {insights.first_session_questions.map((q, i) => (
+                        <li key={i} className="flex gap-3 text-sm">
+                          <span className="flex-shrink-0 w-6 h-6 bg-gray-100 text-gray-600 rounded-full text-xs flex items-center justify-center font-medium">
+                            {i + 1}
+                          </span>
+                          <span className="text-gray-700">{q}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ── Sessions ── */}
+        {tab === 'sessions' && (
           <div className="bg-white rounded-xl border border-dashed border-gray-300 p-16 text-center">
-            <p className="text-gray-400 text-sm">
-              {tab === 'intelligence' ? 'Intelligence report' : 'Session notes'} — coming in a
-              future sprint.
-            </p>
+            <p className="text-gray-400 text-sm">Session notes — coming in a future sprint.</p>
           </div>
         )}
       </div>

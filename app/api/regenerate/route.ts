@@ -9,6 +9,13 @@ import {
 
 export const maxDuration = 60
 
+type OutputType = 'welcome_email' | 'questionnaire' | 'roadmap' | 'schedule'
+
+function nextVersion(current: string | null | undefined): string {
+  const num = parseInt((current ?? 'v0').replace('v', '')) || 0
+  return `v${num + 1}`
+}
+
 export async function POST(request: NextRequest) {
   try {
     const supabase = await createServerComponentClient()
@@ -20,7 +27,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ data: null, error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { clientId } = await request.json()
+    const body = await request.json()
+    const { clientId, output } = body as { clientId: string; output?: OutputType }
+
     if (!clientId) {
       return NextResponse.json({ data: null, error: 'clientId required' }, { status: 400 })
     }
@@ -95,40 +104,112 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const shareToken = crypto.randomUUID()
-
-    // Upsert all four outputs (delete existing, insert fresh)
-    await Promise.all([
-      supabase.from('welcome_emails').delete().eq('client_id', clientId),
-      supabase.from('questionnaires').delete().eq('client_id', clientId),
-      supabase.from('roadmaps').delete().eq('client_id', clientId),
-      supabase.from('schedules').delete().eq('client_id', clientId),
-    ])
-
-    await Promise.all([
-      supabase.from('welcome_emails').insert({
-        client_id: clientId,
-        subject: parsed.welcome_email.subject,
-        body: parsed.welcome_email.body,
-        generation_version: 'v2',
-      }),
-      supabase.from('questionnaires').insert({
-        client_id: clientId,
-        questions: parsed.questionnaire.questions,
-        share_link: shareToken,
-        generation_version: 'v2',
-      }),
-      supabase.from('roadmaps').insert({
-        client_id: clientId,
-        milestones: parsed.roadmap.milestones,
-        generation_version: 'v2',
-      }),
-      supabase.from('schedules').insert({
-        client_id: clientId,
-        sessions: parsed.schedule.sessions,
-        generation_version: 'v2',
-      }),
-    ])
+    if (output) {
+      // Per-output regeneration
+      switch (output) {
+        case 'welcome_email': {
+          const { data: existing } = await supabase
+            .from('welcome_emails')
+            .select('generation_version')
+            .eq('client_id', clientId)
+            .single()
+          await supabase.from('welcome_emails').delete().eq('client_id', clientId)
+          await supabase.from('welcome_emails').insert({
+            client_id: clientId,
+            subject: parsed.welcome_email.subject,
+            body: parsed.welcome_email.body,
+            generation_version: nextVersion(existing?.generation_version),
+          })
+          break
+        }
+        case 'questionnaire': {
+          // Preserve share_link, responses, completed, ai_insights — only update questions
+          const { data: existing } = await supabase
+            .from('questionnaires')
+            .select('id, share_link, generation_version')
+            .eq('client_id', clientId)
+            .single()
+          if (existing) {
+            await supabase
+              .from('questionnaires')
+              .update({
+                questions: parsed.questionnaire.questions,
+                generation_version: nextVersion(existing.generation_version),
+              })
+              .eq('id', existing.id)
+          } else {
+            await supabase.from('questionnaires').insert({
+              client_id: clientId,
+              questions: parsed.questionnaire.questions,
+              share_link: crypto.randomUUID(),
+              generation_version: 'v1',
+            })
+          }
+          break
+        }
+        case 'roadmap': {
+          const { data: existing } = await supabase
+            .from('roadmaps')
+            .select('generation_version')
+            .eq('client_id', clientId)
+            .single()
+          await supabase.from('roadmaps').delete().eq('client_id', clientId)
+          await supabase.from('roadmaps').insert({
+            client_id: clientId,
+            milestones: parsed.roadmap.milestones,
+            generation_version: nextVersion(existing?.generation_version),
+          })
+          break
+        }
+        case 'schedule': {
+          const { data: existing } = await supabase
+            .from('schedules')
+            .select('generation_version')
+            .eq('client_id', clientId)
+            .single()
+          await supabase.from('schedules').delete().eq('client_id', clientId)
+          await supabase.from('schedules').insert({
+            client_id: clientId,
+            sessions: parsed.schedule.sessions,
+            generation_version: nextVersion(existing?.generation_version),
+          })
+          break
+        }
+      }
+    } else {
+      // Regenerate all — delete existing, insert fresh
+      const shareToken = crypto.randomUUID()
+      await Promise.all([
+        supabase.from('welcome_emails').delete().eq('client_id', clientId),
+        supabase.from('questionnaires').delete().eq('client_id', clientId),
+        supabase.from('roadmaps').delete().eq('client_id', clientId),
+        supabase.from('schedules').delete().eq('client_id', clientId),
+      ])
+      await Promise.all([
+        supabase.from('welcome_emails').insert({
+          client_id: clientId,
+          subject: parsed.welcome_email.subject,
+          body: parsed.welcome_email.body,
+          generation_version: 'v2',
+        }),
+        supabase.from('questionnaires').insert({
+          client_id: clientId,
+          questions: parsed.questionnaire.questions,
+          share_link: shareToken,
+          generation_version: 'v2',
+        }),
+        supabase.from('roadmaps').insert({
+          client_id: clientId,
+          milestones: parsed.roadmap.milestones,
+          generation_version: 'v2',
+        }),
+        supabase.from('schedules').insert({
+          client_id: clientId,
+          sessions: parsed.schedule.sessions,
+          generation_version: 'v2',
+        }),
+      ])
+    }
 
     return NextResponse.json({ data: { clientId }, error: null })
   } catch (err) {
