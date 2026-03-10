@@ -14,7 +14,6 @@ export default async function ClientPage({ params, searchParams }: Props) {
   const { tab = 'overview' } = await searchParams
   const supabase = await createServerComponentClient()
 
-  // Fetch client + all outputs in parallel
   const [
     { data: client },
     { data: email },
@@ -32,6 +31,7 @@ export default async function ClientPage({ params, searchParams }: Props) {
   if (!client) notFound()
 
   const config = client.programme_config as Record<string, unknown>
+  const hasOutputs = !!(email || questionnaire || roadmap || schedule)
 
   return (
     <div className="max-w-5xl mx-auto px-6 py-10">
@@ -50,34 +50,32 @@ export default async function ClientPage({ params, searchParams }: Props) {
             {String(config.seniority ?? '').replace(/_/g, ' ')}
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <span
-            className={`px-3 py-1 rounded-full text-xs font-medium capitalize ${
-              client.status === 'onboarding'
-                ? 'bg-yellow-100 text-yellow-800'
-                : client.status === 'active'
-                ? 'bg-green-100 text-green-800'
-                : 'bg-gray-100 text-gray-700'
-            }`}
-          >
-            {client.status}
-          </span>
-          <RegenerateButton clientId={clientId} />
-        </div>
+        <span
+          className={`px-3 py-1 rounded-full text-xs font-medium capitalize ${
+            client.status === 'onboarding'
+              ? 'bg-yellow-100 text-yellow-800'
+              : client.status === 'active'
+              ? 'bg-green-100 text-green-800'
+              : 'bg-gray-100 text-gray-700'
+          }`}
+        >
+          {client.status}
+        </span>
       </div>
 
-      {/* Banner when generation failed and no outputs exist */}
-      {!email && !questionnaire && !roadmap && !schedule && (
-        <div className="mb-6 rounded-xl bg-amber-50 border border-amber-200 p-4 flex items-start gap-3">
-          <span className="text-amber-500 mt-0.5">⚠</span>
-          <div>
-            <p className="text-sm font-medium text-amber-800">
-              Onboarding package not generated yet
-            </p>
-            <p className="text-sm text-amber-700 mt-0.5">
-              The client was saved but generation failed or did not complete. Click{' '}
-              <strong>Regenerate all</strong> to generate the onboarding package now.
-            </p>
+      {/* Banner: generation failed or not yet run */}
+      {!hasOutputs && (
+        <div className="mb-6 rounded-xl bg-amber-50 border border-amber-200 p-4 flex items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <span className="text-amber-500 mt-0.5">⚠</span>
+            <div>
+              <p className="text-sm font-medium text-amber-800">
+                Onboarding package not generated
+              </p>
+              <p className="text-sm text-amber-700 mt-0.5">
+                Client details saved. Go to the Onboarding tab to generate the package.
+              </p>
+            </div>
           </div>
         </div>
       )}
@@ -139,13 +137,28 @@ export default async function ClientPage({ params, searchParams }: Props) {
 
         {tab === 'onboarding' && (
           <div className="space-y-6">
+            {/* Onboarding tab header with contextual action */}
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-gray-500">
+                {hasOutputs
+                  ? 'AI-generated onboarding package. Regenerate any output if needed.'
+                  : 'No onboarding package generated yet.'}
+              </p>
+              <RegenerateButton
+                clientId={clientId}
+                label={hasOutputs ? 'Regenerate onboarding package' : 'Generate onboarding package'}
+              />
+            </div>
+
             {/* Welcome Email */}
             <div className="bg-white rounded-xl border border-gray-200 p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-semibold">Welcome email</h2>
-                <span className="text-xs text-gray-400">
-                  v{email?.generation_version ?? '1'}
-                </span>
+                {email && (
+                  <span className="text-xs text-gray-400">
+                    {email.generation_version}
+                  </span>
+                )}
               </div>
               {email ? (
                 <div>
@@ -165,9 +178,11 @@ export default async function ClientPage({ params, searchParams }: Props) {
             <div className="bg-white rounded-xl border border-gray-200 p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-semibold">Intake questionnaire</h2>
-                <span className="text-xs text-gray-400">
-                  {(questionnaire?.questions as unknown[])?.length ?? 0} questions
-                </span>
+                {questionnaire && (
+                  <span className="text-xs text-gray-400">
+                    {(questionnaire.questions as unknown[])?.length ?? 0} questions
+                  </span>
+                )}
               </div>
               {questionnaire?.questions ? (
                 <ol className="space-y-4">
@@ -200,9 +215,7 @@ export default async function ClientPage({ params, searchParams }: Props) {
 
             {/* Roadmap */}
             <div className="bg-white rounded-xl border border-gray-200 p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="font-semibold">Coaching roadmap</h2>
-              </div>
+              <h2 className="font-semibold mb-4">Coaching roadmap</h2>
               {roadmap?.milestones ? (
                 <div className="space-y-3">
                   {(roadmap.milestones as Array<{ week: number; phase: string; focus: string; milestone: string }>).map(
@@ -229,9 +242,7 @@ export default async function ClientPage({ params, searchParams }: Props) {
 
             {/* Schedule */}
             <div className="bg-white rounded-xl border border-gray-200 p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="font-semibold">Session schedule</h2>
-              </div>
+              <h2 className="font-semibold mb-4">Session schedule</h2>
               {schedule?.sessions ? (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
@@ -275,7 +286,7 @@ export default async function ClientPage({ params, searchParams }: Props) {
         {(tab === 'intelligence' || tab === 'sessions') && (
           <div className="bg-white rounded-xl border border-dashed border-gray-300 p-16 text-center">
             <p className="text-gray-400 text-sm">
-              {tab === 'intelligence' ? 'Intelligence report' : 'Session notes'} coming in a
+              {tab === 'intelligence' ? 'Intelligence report' : 'Session notes'} — coming in a
               future sprint.
             </p>
           </div>
