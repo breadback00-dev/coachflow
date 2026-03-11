@@ -8,9 +8,10 @@ interface Props {
   initialSubject: string
   initialBody: string
   edited: boolean
+  questionnaireUrl?: string
 }
 
-export default function EmailEditor({ emailId, initialSubject, initialBody, edited }: Props) {
+export default function EmailEditor({ emailId, initialSubject, initialBody, edited, questionnaireUrl }: Props) {
   const router = useRouter()
   const [isEditing, setIsEditing] = useState(false)
   const [subject, setSubject] = useState(initialSubject)
@@ -98,7 +99,9 @@ export default function EmailEditor({ emailId, initialSubject, initialBody, edit
       <p className="text-sm font-medium mb-4">{subject}</p>
       <p className="text-xs text-gray-500 mb-1">Body</p>
       <div className="text-sm text-gray-700 whitespace-pre-wrap bg-gray-50 rounded-lg p-4 mb-4">
-        {body}
+        {questionnaireUrl
+          ? body.replace(/\[QUESTIONNAIRE_LINK\]/g, questionnaireUrl)
+          : body}
       </div>
       <button
         onClick={() => setIsEditing(true)}

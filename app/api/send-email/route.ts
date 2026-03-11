@@ -48,7 +48,13 @@ export async function POST(request: NextRequest) {
 
     if (questionnaire?.share_link) {
       const questionnaireUrl = `${appUrl}/q/${questionnaire.share_link}`
-      emailBody += `\n\nPlease complete your intake questionnaire here:\n${questionnaireUrl}`
+      if (emailBody.includes('[QUESTIONNAIRE_LINK]')) {
+        // Replace placeholder inserted by the AI prompt
+        emailBody = emailBody.replace(/\[QUESTIONNAIRE_LINK\]/g, questionnaireUrl)
+      } else {
+        // Fallback for emails generated before the placeholder was added
+        emailBody += `\n\nPlease complete your intake questionnaire here:\n${questionnaireUrl}`
+      }
     }
 
     // Send via Resend

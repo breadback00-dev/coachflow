@@ -222,6 +222,7 @@ export default async function ClientPage({ params, searchParams }: Props) {
                   initialSubject={email.subject}
                   initialBody={email.body}
                   edited={email.edited}
+                  questionnaireUrl={questionnaireUrl ?? undefined}
                 />
               ) : (
                 <p className="text-sm text-gray-400">Not generated yet.</p>
